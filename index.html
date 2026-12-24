@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self';img-src 'self' blob: data:;style-src 'self' 'unsafe-inline';object-src 'none';base-uri 'none'">
+<title>Комора</title>
+<meta name="description" content="Облік домашньої консервації за штрих-кодами. Працює без інтернету.">
+<meta name="theme-color" content="#1d6a36">
+<meta name="apple-mobile-web-app-title" content="Комора">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="lib/zxing.min.js"></script>
+<script defer src="lib/jsbarcode.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><h1>Комора</h1><button id="bData">Копія даних</button></header>
+<div id="note" role="status" hidden></div>
+<main>
+<section id="scan">
+  <div id="view">
+    <video id="vid" playsinline muted hidden></video>
+    <div id="idle"><div id="art"></div><p id="msg">Наведіть камеру на штрих-код на банці, і кількість зміниться сама.</p>
+      <div class="row"><button class="pri" id="on">Увімкнути камеру</button><button id="shot">Сфотографувати код</button></div></div>
+    <div id="live" hidden><div id="aim"></div><div id="hint"></div><div id="cam"><button id="torch" hidden>Ліхтарик</button><button id="off">Вимкнути</button></div></div>
+    <input type="file" id="file" accept="image/*" capture="environment" hidden>
+  </div>
+  <div id="card" aria-live="polite"></div>
+  <div id="mode"><button id="mAdd" data-mode="add">Додати</button><button id="mTake" data-mode="take">Забрати</button></div>
+</section>
+<section id="stock" class="wrap" hidden>
+  <div class="top"><div class="big" id="total"></div><button class="pri" data-new>Новий вид</button></div>
+  <input type="search" id="q" placeholder="Пошук" aria-label="Пошук консервації">
+  <ul id="list"></ul>
+  <div id="warn" hidden><p></p><button class="pri" data-backup>Зберегти копію</button></div>
+</section>
+<section id="print" class="wrap" hidden>
+  <div class="top"><h2 style="flex:1">Наліпки на банки</h2><button data-new>Новий вид</button></div>
+  <p class="muted">Вкажіть, скільки наліпок потрібно кожному виду. Вийде PDF для друку на А4 у масштабі 100%.</p>
+  <ul id="labels"></ul>
+  <div id="sheet"><label for="size">Розмір наліпки<select id="size"><option value="3x8">70 × 37 мм, 24 на аркуші</option><option value="4x10">52 × 30 мм, 40 на аркуші</option><option value="2x7">105 × 42 мм, 14 на аркуші</option></select></label>
+  <button class="pri" id="pdf">Завантажити PDF</button><p class="muted" id="pmsg" role="status"></p></div>
+</section>
+<section id="log" class="wrap" hidden><h2>Журнал</h2><div id="days"></div></section>
+</main>
+<nav>
+<button data-tab="scan"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M8 8v8M12 8v8M16 8v8"/></svg>Сканер</button>
+<button data-tab="stock"><svg viewBox="0 0 24 24"><path d="M7 3h10v4H7zM7 7c-2 1-2 2-2 4v8q0 2 2 2h10q2 0 2-2v-8c0-2 0-3-2-4M5 12h14"/></svg>Запаси</button>
+<button data-tab="print"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9v6M10 9v6M14 9v6M17 9v6"/></svg>Наліпки</button>
+<button data-tab="log"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18"/></svg>Журнал</button>
+</nav>
+<dialog id="dlg" aria-labelledby="dt"><form id="form" autocomplete="off">
+  <div><h2 id="dt"></h2><p class="muted" id="dcode"></p></div>
+  <label for="name">Що в банці<input id="name" maxlength="60" required placeholder="Огірки мариновані"></label>
+  <label for="info">Примітка<input id="info" maxlength="60" placeholder="1 л, 2026 рік"></label>
+  <label for="qty" id="qtyL">Скільки банок уже в коморі<input id="qty" type="number" inputmode="numeric" min="0" max="9999"></label>
+  <fieldset><legend>Колір банки</legend><div id="cols"></div></fieldset>
+  <div class="acts"><button class="pri" type="submit">Зберегти</button><button type="button" id="cancel">Скасувати</button><button type="button" id="del">Видалити</button></div>
+</form></dialog>
+<dialog id="data" aria-labelledby="dh"><div class="col">
+  <h2 id="dh">Дані на цьому телефоні</h2>
+  <p id="dinfo"></p>
+  <p class="muted">База зберігається лише в цьому додатку. Якщо його видалити, очистити дані браузера або загубити телефон, вона зникне. Тримайте копію в іншому місці.</p>
+  <button class="pri" data-backup>Зберегти копію у файл</button>
+  <button id="bRest">Відновити з копії</button>
+  <button class="pri" id="bRepl" hidden>Замінити поточні дані</button>
+  <button id="bInst" hidden>Встановити на головний екран</button>
+  <button id="bClose">Закрити</button>
+  <input type="file" id="rest" accept=".json,application/json" hidden>
+</div></dialog>
+</body></html>

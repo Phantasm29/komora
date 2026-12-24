@@ -1,0 +1,11 @@
+{
+  "id": "./", "name": "Комора", "short_name": "Комора", "lang": "uk",
+  "description": "Облік домашньої консервації за штрих-кодами",
+  "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#124a25", "theme_color": "#1d6a36",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
