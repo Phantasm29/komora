@@ -26,7 +26,7 @@
     <input type="file" id="file" accept="image/*" capture="environment" hidden>
   </div>
   <div id="card" aria-live="polite"></div>
-  <label id="yearL" for="year">Рік консервування<select id="year"></select></label>
+  <label id="yearL" for="year">Рік для видів без року<select id="year"></select></label>
   <div id="mode"><button id="mAdd" data-mode="add">Додати</button><button id="mTake" data-mode="take">Забрати</button></div>
 </section>
 <section id="stock" class="wrap" hidden>
@@ -59,7 +59,11 @@
 <dialog id="dlg" aria-labelledby="dt"><form id="form" autocomplete="off">
   <div><h2 id="dt"></h2><p class="muted" id="dcode"></p></div>
   <label for="name">Що в банці<input id="name" maxlength="60" required placeholder="Огірки мариновані"></label>
-  <label for="info">Примітка<input id="info" maxlength="60" placeholder="1 л, гострі"></label>
+  <div class="two"><label for="vol">Об’єм, л<input id="vol" inputmode="decimal" maxlength="6" placeholder="1,5"></label>
+  <label for="made">Рік<select id="made"></select></label></div>
+  <div class="chips" id="vols" role="group" aria-label="Поширені об’єми"></div>
+  <p class="muted" id="mNote" hidden></p>
+  <label for="info">Примітка<input id="info" maxlength="60" placeholder="Гострі, за бабусиним рецептом"></label>
   <label for="qty" id="qtyL">Скільки банок уже в коморі<input id="qty" type="number" inputmode="numeric" min="0" max="9999"></label>
   <fieldset><legend>Колір банки</legend><div id="cols"></div></fieldset>
   <div class="acts"><button class="pri" type="submit">Зберегти</button><button type="button" id="cancel">Скасувати</button><button type="button" id="del">Видалити</button></div>

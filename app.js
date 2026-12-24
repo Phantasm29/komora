@@ -42,7 +42,7 @@ const tabs='BroadcastChannel' in window?new BroadcastChannel('komora'):null;
 if(tabs)tabs.onmessage=()=>load().catch(()=>{});
 async function load(){
   const r=await tx('readonly',(T,L)=>{const log=[];L.index('t').openCursor(null,'prev').onsuccess=e=>{const c=e.target.result;if(c&&log.length<500){log.push(c.value);c.continue()}};return{all:T.getAll(),log}});
-  if(r.all.result.some(t=>!t.made)){await fillMade();return load()}
+  if(r.all.result.some(t=>!t.made||t.vol===undefined)){await fillMade();return load()}
   types=new Map(r.all.result.map(t=>[t.id,t]));items=r.log.reverse();ready=true;draw();
 }
 /* made: {year: jars canned}. Kept on each type apart from qty, so taking jars out never changes it. */
@@ -51,11 +51,27 @@ const okYear=y=>Number.isInteger(y)&&y>=1950&&y<=nowYear();
 const labelYear=t=>(String(t?.name)+' '+(t?.note||'')).match(/\d+/g)?.filter(x=>x.length===4).map(Number).find(okYear);
 const addMade=(t,y,n)=>{if(!y||!n)return t;const m={...t.made},v=num(m[y])+n;if(v>0)m[y]=v;else delete m[y];t.made=m;return t};
 let year=null; // chosen on the scanner: null = automatic, 0 = do not count (a jar put back)
-const autoYear=t=>labelYear(t)??nowYear();
-const scanYear=t=>S.mode==='take'?0:year??autoYear(t);
-// Records saved before the statistics existed: count what the journal says was added.
-const fillMade=()=>tx('readwrite',(T,L)=>{const a=T.getAll(),b=L.getAll();b.onsuccess=()=>{for(const t of a.result)if(!t.made){t.made={};
-  for(const x of b.result)if(x.c===t.id&&num(x.d)>0)addMade(t,x.y??labelYear(t)??new Date(x.t).getFullYear(),num(x.d));T.put(t)}}});
+const autoYear=t=>okYear(t.year)?t.year:nowYear();
+const scanYear=t=>S.mode==='take'||year===0?0:okYear(t.year)?t.year:year??nowYear(); // the year of the kind itself wins over the scanner's
+/* vol: litres, 0 = not given. year: 0 = not given, then the scanner's year is used. */
+const okVol=v=>typeof v==='number'&&v>0&&v<=100;
+const litres=v=>v.toLocaleString('uk',{maximumFractionDigits:3})+' л';
+const readVol=s=>{s=s.trim().replace(/\s*л$/i,'').replace(',','.');return s===''?0:/^\d*\.?\d+$/.test(s)&&okVol(+s)?Math.round(s*1000)/1000:NaN};
+const about=(t,y=true)=>[okVol(t.vol)&&litres(t.vol),y&&okYear(t.year)&&t.year,t.note].filter(Boolean);
+const title=t=>t.name+(okVol(t.vol)?', '+litres(t.vol):'');
+// Before these fields existed, people wrote "1 л, 2026 рік" in the note: move such parts out, leave the rest as it was.
+function splitNote(t){
+  t.year=labelYear(t)??0;t.vol=0;
+  const V=/(\d+(?:[.,]\d+)?)\s*(мл|л)(?:ітр[а-яіїє]*)?\.?(?![а-яіїєґ])/i,m=(t.note||'').match(V)||String(t.name).match(V);
+  if(m){const v=m[1].replace(',','.')/(m[2].toLowerCase()==='мл'?1000:1);if(okVol(v))t.vol=v}
+  t.note=(t.note||'').split(/\s*[,;·]\s+/).map(p=>{
+    if(t.vol)p=p.replace(new RegExp('^'+V.source+'\\s*','i'),'');
+    return t.year?p.replace(new RegExp('^'+t.year+'\\s*(року|рік|р\\.?)?$','i'),''):p}).map(p=>p.trim()).filter(Boolean).join(', ');
+}
+// Brings records of older versions up to date. Yearly counts come from what the journal says was added.
+const fillMade=()=>tx('readwrite',(T,L)=>{const a=T.getAll(),b=L.getAll();b.onsuccess=()=>{for(const t of a.result)if(!t.made||t.vol===undefined){if(!t.made){t.made={};
+  for(const x of b.result)if(x.c===t.id&&num(x.d)>0)addMade(t,x.y??labelYear(t)??new Date(x.t).getFullYear(),num(x.d))}
+  if(t.vol===undefined)splitNote(t);T.put(t)}}});
 let asked=false;
 function write(fn){
   return tx('readwrite',fn).then(()=>{tabs?.postMessage(1);if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}return true},async e=>{
@@ -96,7 +112,7 @@ function drawCard(){
   if(bad){html($('card'),`<div><b>${esc(bad)}</b></div>`);return}
   if(!t){html($('card'),`<div><b>${S.mode==='add'?'Ставимо в комору':'Беремо з комори'}</b><small>${S.mode==='add'?'Кожна зісканована банка додається до бази.':'Кожна зісканована банка віднімається від бази.'}</small></div>`);return}
   const l=items.at(-1),mineL=l?.c===last&&l.s===me+seg,d=mineL?l.d:0,n=qty(last);
-  html($('card'),`${jar(t.col)}<div><b>${esc(t.name)}</b><small>${d>0?'Додано '+d+(l.y?` за ${l.y} рік`:', без статистики'):d<0?'Забрано '+-d:'Без змін'}. У коморі ${n} ${pl(n)}</small></div>${step(last,n)}`);
+  html($('card'),`${jar(t.col)}<div><b>${esc(title(t))}</b><small>${d>0?'Додано '+d+(l.y?` за ${l.y} рік`:', без статистики'):d<0?'Забрано '+-d:'Без змін'}. У коморі ${n} ${pl(n)}</small></div>${step(last,n)}`);
 }
 const saved=()=>num(+store('komora-backup'));
 function drawStock(){
@@ -105,16 +121,16 @@ function drawStock(){
   const L=sorted(),sum=L.reduce((s,[id])=>s+qty(id),0),q=S.q.trim().toLowerCase();
   html($('total'),`${sum} <small>${pl(sum)} у коморі</small>`);
   $('q').hidden=L.length<2;
-  const R=L.filter(([,t])=>(t.name+' '+(t.note||'')+' '+t.code).toLowerCase().includes(q));
+  const R=L.filter(([,t])=>[t.name,...about(t),t.code].join(' ').toLowerCase().includes(q));
   html($('list'),!L.length?(ready?`<div class="empty">${jar(1)}<h2>Тут поки порожньо</h2><p>Зіскануйте першу банку або створіть вид консервації та надрукуйте для нього наліпки.</p></div>`:''):
-    R.map(([id,t])=>`<li class="${qty(id)>0?'':'zero'}">${jar(t.col)}<button class="nm" data-edit="${esc(id)}">${esc(t.name)}${t.note?`<small>${esc(t.note)}</small>`:''}</button>${step(id,qty(id))}</li>`).join('')||'<p class="empty">Нічого не знайдено</p>');
+    R.map(([id,t])=>`<li class="${qty(id)>0?'':'zero'}">${jar(t.col)}<button class="nm" data-edit="${esc(id)}">${esc(t.name)}${about(t).length?`<small>${esc(about(t).join(' · '))}</small>`:''}</button>${step(id,qty(id))}</li>`).join('')||'<p class="empty">Нічого не знайдено</p>');
 }
 function enc(code){const o={};window.JsBarcode(o,String(code),{format:'CODE128'});return o.encodings.map(e=>e.data).join('')}
 const runs=b=>[...b.matchAll(/1+/g)].map(m=>[m.index,m[0].length]);
 function drawLabels(){
   if($('labels').contains(document.activeElement))return pages();
   html($('labels'),sorted().map(([id,t])=>{let bars='';try{const b=enc(t.code);bars=`<svg class="bars" viewBox="0 0 ${b.length} 20" preserveAspectRatio="none" aria-hidden="true"><path d="${runs(b).map(([x,w])=>`M${x} 0h${w}v20h-${w}z`).join('')}"/></svg>`}catch{}
-    return `<li><div style="flex:1"><div class="nm">${esc(t.name)}<small>${esc([t.note,t.code].filter(Boolean).join(' · '))}</small></div>${bars}</div><input type="number" inputmode="numeric" min="0" max="500" id="lab-${esc(id)}" data-lab="${esc(id)}" value="${num(S.lab[id])}" aria-label="Кількість наліпок: ${esc(t.name)}"></li>`}).join('')||(ready?`<div class="empty">${jar(0)}<h2>Спершу створіть вид</h2><p>Наприклад «Огірки мариновані». Штрих-код для нього з’явиться автоматично.</p></div>`:''));
+    return `<li><div style="flex:1"><div class="nm">${esc(t.name)}<small>${esc([...about(t),t.code].join(' · '))}</small></div>${bars}</div><input type="number" inputmode="numeric" min="0" max="500" id="lab-${esc(id)}" data-lab="${esc(id)}" value="${num(S.lab[id])}" aria-label="Кількість наліпок: ${esc(t.name)}"></li>`}).join('')||(ready?`<div class="empty">${jar(0)}<h2>Спершу створіть вид</h2><p>Наприклад «Огірки мариновані». Штрих-код для нього з’явиться автоматично.</p></div>`:''));
   pages();
 }
 const grid=()=>$('size').value.split('x').map(Number);
@@ -134,7 +150,7 @@ function drawYears(){
   if(!L.length)return html($('yBody'),ready?`<div class="empty">${jar(0)}<h2>Статистики ще немає</h2><p>Вона збирається сама, коли ви додаєте банки. Минулі роки можна вписати вручну, щойно з’явиться хоча б один вид.</p></div>`:'');
   const top=Math.max(...L.map(x=>x.sum)),max=Math.max(...L.flatMap(x=>x.r.map(r=>r.n)));
   html($('yBody'),(L.length>1?`<div style="margin-top:14px">${L.map(x=>`<div class="yr"><span>${x.y}</span>${bar(x.sum,top)}</div>`).join('')}</div>`:'')+
-    L.map(x=>`<h3>${x.y}<span>${x.sum} ${pl(x.sum)}</span></h3>`+x.r.map(({id,t,n})=>`<button class="kr" data-made="${esc(id)}" data-y="${x.y}" aria-label="${esc(t.name)}, ${x.y}: ${n}. Змінити">${esc(t.name)}${t.note?` <small>${esc(t.note)}</small>`:''}${bar(n,max)}</button>`).join('')).join('')+
+    L.map(x=>`<h3>${x.y}<span>${x.sum} ${pl(x.sum)}${x.r.every(r=>okVol(r.t.vol))?', '+litres(x.r.reduce((s,r)=>s+r.n*r.t.vol,0)):''}</span></h3>`+x.r.map(({id,t,n})=>`<button class="kr" data-made="${esc(id)}" data-y="${x.y}" aria-label="${esc(t.name)}, ${x.y}: ${n}. Змінити">${esc(t.name)}${about(t,false).length?` <small>${esc(about(t,false).join(' · '))}</small>`:''}${bar(n,max)}</button>`).join('')).join('')+
     '<p class="muted" style="margin-top:14px">Натисніть на рядок, щоб виправити кількість.</p>');
 }
 function drawYearPick(){
@@ -145,7 +161,7 @@ function drawYearPick(){
 function madeFill(){$('yQty').value=num(types.get($('yType').value)?.made?.[$('yYear').value])||''}
 function madeEdit(id,y){
   const L=sorted();if(id&&types.get(id)?.hidden)L.push([id,types.get(id)]);if(!L.length)return;
-  $('yType').innerHTML=L.map(([i,t])=>`<option value="${esc(i)}">${esc([t.name,t.note].filter(Boolean).join(', '))}</option>`).join('');
+  $('yType').innerHTML=L.map(([i,t])=>`<option value="${esc(i)}">${esc([t.name,...about(t)].join(', '))}</option>`).join('');
   $('yType').value=id||L[0][0];$('yYear').max=nowYear();$('yYear').value=y||nowYear()-1;madeFill();$('yd').showModal();
 }
 $('yType').onchange=$('yYear').oninput=madeFill;
@@ -178,7 +194,7 @@ function handle(code){
   if(!ready)return wrong('База ще відкривається. Спробуйте за мить.');
   bad='';const id=toId(code),t=types.get(id);
   if(!t||t.hidden){if(S.mode==='take')return wrong('Такого коду ще немає в базі: '+code);beep(true);return edit({code,qty:1,scan:true})}
-  if(S.mode==='take'&&qty(id)<1)return wrong(`«${t.name}»: у базі вже 0 банок`);
+  if(S.mode==='take'&&qty(id)<1)return wrong(`«${title(t)}»: у базі вже 0 банок`);
   last=id;bump(id,S.mode==='add'?1:-1);beep(true);
   $('aim').classList.add('hit');setTimeout(()=>$('aim').classList.remove('hit'),350);
 }
@@ -271,20 +287,31 @@ function edit(d){ // d: {id} to edit, {code,qty,scan} to create
   $('dt').textContent=d.id?'Змінити вид':d.scan?'Новий код. Що в банці?':'Новий вид консервації';
   $('dcode').textContent='Штрих-код '+(t?.code||d.code);
   const old=t||types.get(toId(d.code));
-  $('name').value=d.name??old?.name??'';$('info').value=d.info??old?.note??'';$('qty').value=d.qty??0;
+  $('name').value=d.name??old?.name??'';$('info').value=d.info??old?.note??'';
+  const n=nowYear(),oy=old?num(old.year):d.scan&&year||n,ys=Array.from({length:16},(_,i)=>n-i);if(oy&&!ys.includes(oy))ys.push(oy);
+  $('made').innerHTML='<option value="0">Не вказано</option>'+ys.map(y=>`<option>${y}</option>`).join('');$('made').value=oy;$('mNote').hidden=true;
+  $('vol').value=okVol(old?.vol)?String(old.vol).replace('.',','):'';volMark();$('qty').value=d.qty??0;
   $('qtyL').hidden=!!d.id;picked=!!d.id;setCol(num(d.col??old?.col));
   $('del').hidden=!d.id;$('del').textContent='Видалити';
   if(!$('dlg').open)$('dlg').showModal();$('name').focus();
 }
 $('name').oninput=()=>{if(!picked)setCol(GUESS.find(([r])=>r.test($('name').value))?.[1]??0)};
 $('cols').onchange=()=>picked=true;
+$('vols').innerHTML=[.5,.7,.75,1,1.5,2,3].map(v=>`<button type="button" data-vol="${v}">${String(v).replace('.',',')}</button>`).join('');
+function volMark(){const v=readVol($('vol').value);$('vol').setCustomValidity(Number.isNaN(v)?'Впишіть число літрів, наприклад 0,5':'');for(const b of all('#vols button'))b.setAttribute('aria-pressed',+b.dataset.vol===v)}
+$('vol').oninput=volMark;
+$('vols').onclick=e=>{const v=e.target.dataset.vol;if(v){$('vol').value=readVol($('vol').value)===+v?'':v.replace('.',',');volMark()}};
+// Setting another year on a kind moves its yearly count too: from the year it had, or from the only year counted so far.
+function moved(t,y){const k=Object.keys(t.made||{}),from=okYear(t.year)?t.year:k.length===1?+k[0]:0;return y&&from&&from!==y&&num(t.made?.[from])?from:0}
+$('made').onchange=()=>{const t=types.get(S.draft?.id),y=+$('made').value,f=t?moved(t,y):0;$('mNote').hidden=!f;if(f)$('mNote').textContent=`Статистика цього виду за ${f} рік (${num(t.made[f])}) перейде на ${y}.`};
 $('cancel').onclick=()=>$('dlg').close();
 $('dlg').onclose=()=>{S.draft=null;lockAt=Date.now()};
 $('form').onsubmit=e=>{
   e.preventDefault();const d=S.draft,name=$('name').value.trim();if(!d||!name)return;
   if(!ready)return;
-  const v={name,note:$('info').value.trim(),col:+document.querySelector('#cols input:checked').value};
-  if(d.id){const t=types.get(d.id);if(t){Object.assign(t,v);write(T=>{const g=T.get(d.id);g.onsuccess=()=>{if(g.result)T.put({...g.result,...v})}})}}
+  const v={name,vol:readVol($('vol').value)||0,year:+$('made').value,note:$('info').value.trim(),col:+document.querySelector('#cols input:checked').value};
+  if(d.id){const t=types.get(d.id);if(t){const f=moved(t,v.year),apply=r=>{const n=f?num(r.made?.[f]):0;if(n){addMade(r,f,-n);addMade(r,v.year,n)}return Object.assign(r,v)};
+    apply(t);seg++;write(T=>{const g=T.get(d.id);g.onsuccess=()=>{if(g.result)T.put(apply(g.result))}})}}
   else{const id=toId(d.code),q=Math.min(9999,Math.max(0,num(+$('qty').value)));
     const was=types.get(id);if(!was||was.hidden){const t={id,code:d.code,...v,at:Date.now(),qty:q,made:{...was?.made}},y=d.scan?scanYear(t):autoYear(t),j=q?jot(id,name,q,y):null,x=j?.rec;if(j)addMade(t,y,j.m);types.set(id,t);const rec={...t};
       write((T,L)=>{T.put(rec);if(x)putLog(L,x)});if(d.scan)last=id;else S.lab[id]=q||24}}
@@ -318,7 +345,7 @@ function parse(text){ // a file is outside data: take only known fields, in the 
   const j=JSON.parse(text);if(j?.app!=='komora'||!Array.isArray(j.types))throw 0;
   const s=(x,n)=>String(x??'').slice(0,n),T=new Map(),log=new Map();
   for(const t of j.types){const code=norm(s(t?.code,48)),name=s(t?.name,60).trim();if(!code||!name)continue;const id=toId(code);
-    T.set(id,{id,code,name,note:s(t.note,60),col:PAL[num(t.col)]?num(t.col):0,qty:Math.min(99999,Math.max(0,num(t.qty))),at:num(t.at),...(t.hidden===true&&{hidden:true}),
+    T.set(id,{id,code,name,note:s(t.note,60),col:PAL[num(t.col)]?num(t.col):0,qty:Math.min(99999,Math.max(0,num(t.qty))),at:num(t.at),...(t.vol!==undefined&&{vol:okVol(t.vol)?t.vol:0,year:okYear(t.year)?t.year:0}),...(t.hidden===true&&{hidden:true}),
       ...(t.made&&typeof t.made==='object'&&{made:Object.fromEntries(Object.entries(t.made).filter(([y,n])=>/^\d{4}$/.test(y)&&num(n)>0).map(([y,n])=>[y,Math.min(99999,num(n))]))})})}
   for(const x of Array.isArray(j.log)?j.log:[])if(x&&x.k&&num(x.d)&&num(x.t)>0&&num(x.t)<864e13)log.set(s(x.k,60),{k:s(x.k,60),c:s(x.c,200),name:s(x.name,60),d:num(x.d),t:num(x.t),s:s(x.s,40),...(Number.isInteger(x.y)&&{y:x.y})});
   if(j.types.length&&!T.size)throw 0;
@@ -351,7 +378,7 @@ async function makePdf(){
     const x=p%C*W,y=Math.floor(p/C)*H;
     if(!art.has(t)){
       const c=document.createElement('canvas'),g=c.getContext('2d'),w=(W-8)*P;c.width=w;c.height=7*P*2;g.fillStyle='#fff';g.fillRect(0,0,w,c.height);g.fillStyle='#000';g.textAlign='center';g.textBaseline='middle';
-      g.fillText(fit(g,String(t.name),w,5*P,700),w/2,3.5*P);const s=[t.note,t.code].filter(Boolean).join(' · ');g.fillText(fit(g,s,w,3.2*P,400),w/2,10.5*P);
+      g.fillText(fit(g,String(t.name),w,5*P,700),w/2,3.5*P);const s=[...about(t),t.code].join(' · ');g.fillText(fit(g,s,w,3.2*P,400),w/2,10.5*P);
       art.set(t,{img:c.toDataURL('image/png'),bits:enc(t.code),k:'a'+art.size});
     }
     const a=art.get(t),top=y+(R>8?3:4);

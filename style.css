@@ -79,7 +79,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:500;padding:0;margin-bot
 #cols label{width:44px;height:44px;border-radius:50%;position:relative}
 #cols input{appearance:none;position:absolute;inset:0;margin:0;border-radius:50%;cursor:pointer}
 #cols input:checked{box-shadow:inset 0 0 0 4px var(--bg),0 0 0 3px var(--ink)}
-.acts{display:flex;gap:8px;flex-wrap:wrap}.acts .pri{flex:1}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.acts .pri{flex:1 0 auto}.acts button{padding:0 14px}
 #del{color:light-dark(#b3240f,#ff9a88)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .col{display:grid;gap:12px}
@@ -98,3 +98,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:500;padding:0;margin-bot
 .bar b{flex:none;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 #warn{margin-top:18px;padding:14px;border-radius:12px;background:var(--fill);display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 #warn p{flex:1 1 200px}
+.two{display:grid;grid-template-columns:1fr 1.3fr;gap:12px}
+.chips{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:-4px}
+.chips button{padding:0;font-size:15px;font-variant-numeric:tabular-nums}
+.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
