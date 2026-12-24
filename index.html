@@ -26,6 +26,7 @@
     <input type="file" id="file" accept="image/*" capture="environment" hidden>
   </div>
   <div id="card" aria-live="polite"></div>
+  <label id="yearL" for="year">Рік консервування<select id="year"></select></label>
   <div id="mode"><button id="mAdd" data-mode="add">Додати</button><button id="mTake" data-mode="take">Забрати</button></div>
 </section>
 <section id="stock" class="wrap" hidden>
@@ -33,6 +34,11 @@
   <input type="search" id="q" placeholder="Пошук" aria-label="Пошук консервації">
   <ul id="list"></ul>
   <div id="warn" hidden><p></p><button class="pri" data-backup>Зберегти копію</button></div>
+</section>
+<section id="years" class="wrap" hidden>
+  <div class="top"><h2 style="flex:1">По роках</h2><button class="pri" id="yNew">Вписати рік</button></div>
+  <label for="yKind" id="yKindL">Що показати<select id="yKind"></select></label>
+  <div id="yBody"></div>
 </section>
 <section id="print" class="wrap" hidden>
   <div class="top"><h2 style="flex:1">Наліпки на банки</h2><button data-new>Новий вид</button></div>
@@ -46,16 +52,24 @@
 <nav>
 <button data-tab="scan"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M8 8v8M12 8v8M16 8v8"/></svg>Сканер</button>
 <button data-tab="stock"><svg viewBox="0 0 24 24"><path d="M7 3h10v4H7zM7 7c-2 1-2 2-2 4v8q0 2 2 2h10q2 0 2-2v-8c0-2 0-3-2-4M5 12h14"/></svg>Запаси</button>
+<button data-tab="years"><svg viewBox="0 0 24 24"><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6M2 20h20"/></svg>Роки</button>
 <button data-tab="print"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9v6M10 9v6M14 9v6M17 9v6"/></svg>Наліпки</button>
 <button data-tab="log"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18"/></svg>Журнал</button>
 </nav>
 <dialog id="dlg" aria-labelledby="dt"><form id="form" autocomplete="off">
   <div><h2 id="dt"></h2><p class="muted" id="dcode"></p></div>
   <label for="name">Що в банці<input id="name" maxlength="60" required placeholder="Огірки мариновані"></label>
-  <label for="info">Примітка<input id="info" maxlength="60" placeholder="1 л, 2026 рік"></label>
+  <label for="info">Примітка<input id="info" maxlength="60" placeholder="1 л, гострі"></label>
   <label for="qty" id="qtyL">Скільки банок уже в коморі<input id="qty" type="number" inputmode="numeric" min="0" max="9999"></label>
   <fieldset><legend>Колір банки</legend><div id="cols"></div></fieldset>
   <div class="acts"><button class="pri" type="submit">Зберегти</button><button type="button" id="cancel">Скасувати</button><button type="button" id="del">Видалити</button></div>
+</form></dialog>
+<dialog id="yd" aria-labelledby="ydh"><form id="yForm" autocomplete="off">
+  <div><h2 id="ydh">Скільки законсервовано</h2><p class="muted">Змінює лише статистику. Залишок у коморі не зміниться.</p></div>
+  <label for="yType">Вид<select id="yType"></select></label>
+  <label for="yYear">Рік<input id="yYear" type="number" inputmode="numeric" min="1950" required></label>
+  <label for="yQty">Банок за цей рік<input id="yQty" type="number" inputmode="numeric" min="0" max="9999" required></label>
+  <div class="acts"><button class="pri" type="submit">Зберегти</button><button type="button" id="yCancel">Скасувати</button></div>
 </form></dialog>
 <dialog id="data" aria-labelledby="dh"><div class="col">
   <h2 id="dh">Дані на цьому телефоні</h2>
