@@ -10,7 +10,7 @@ const jar=(c,bars)=>`<svg viewBox="0 0 80 108" aria-hidden="true"><path d="M16 2
 /* ---------- state ---------- */
 const me=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 let types=new Map(),items=[],ready=false,last=null;
-let S={tab:'scan',mode:'add',draft:null,lab:{},q:''};
+let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:''};
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const APP=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
@@ -114,14 +114,26 @@ function drawCard(){
   const l=items.at(-1),mineL=l?.c===last&&l.s===me+seg,d=mineL?l.d:0,n=qty(last);
   html($('card'),`${jar(t.col)}<div><b>${esc(title(t))}</b><small>${d>0?'Додано '+d+(l.y?` за ${l.y} рік`:', без статистики'):d<0?'Забрано '+-d:'Без змін'}. У коморі ${n} ${pl(n)}</small></div>${step(last,n)}`);
 }
+// Fills one filter of the stock list. Values are strings: '' = all, '0' = not given. Hidden while there is nothing to choose from.
+function filt(id,key,vals,any,none,show){
+  const u=[...new Set(vals)];if(u.length<2||!u.includes(+S[key]))S[key]='';
+  html($(id),`<option value="">${any}</option>`+u.filter(Boolean).concat(u.includes(0)?0:[]).map(v=>`<option value="${v}">${v?show(v):none}</option>`).join(''));
+  $(id).value=S[key];$(id).classList.toggle('on',!!S[key]);return !($(id).parentElement.hidden=u.length<2);
+}
+function clearFilt(){S.q=S.vol=S.yr='';$('q').value=''}
 const saved=()=>num(+store('komora-backup'));
 function drawStock(){
   const old=!saved()?'Копії бази ще немає.':Date.now()-saved()>30*864e5&&items.some(x=>x.t>saved())?'Копії бази вже понад місяць.':'';
   $('warn').hidden=!live().length||!old;$('warn').firstElementChild.textContent=old;
   const L=sorted(),sum=L.reduce((s,[id])=>s+qty(id),0),q=S.q.trim().toLowerCase();
-  html($('total'),`${sum} <small>${pl(sum)} у коморі</small>`);
   $('q').hidden=L.length<2;
-  const R=L.filter(([,t])=>[t.name,...about(t),t.code].join(' ').toLowerCase().includes(q));
+  const volOf=t=>okVol(t.vol)?t.vol:0,yOf=t=>okYear(t.year)?t.year:0;
+  const V=filt('fVol','vol',L.map(([,t])=>volOf(t)).sort((a,b)=>a-b),'Усі об’єми','Без об’єму',litres),
+    Y=filt('fYear','yr',L.map(([,t])=>yOf(t)).sort((a,b)=>b-a),'Усі роки','Без року',String);
+  $('filt').hidden=!V&&!Y;
+  const R=L.filter(([,t])=>(!S.vol||volOf(t)===+S.vol)&&(!S.yr||yOf(t)===+S.yr)&&[t.name,...about(t),t.code].join(' ').toLowerCase().includes(q));
+  const on=!!(q||S.vol||S.yr),part=R.reduce((s,[id])=>s+qty(id),0);$('fOff').hidden=!on;
+  html($('total'),on?`${part} <small>${pl(part)} із ${sum}</small>`:`${sum} <small>${pl(sum)} у коморі</small>`);
   html($('list'),!L.length?(ready?`<div class="empty">${jar(1)}<h2>Тут поки порожньо</h2><p>Зіскануйте першу банку або створіть вид консервації та надрукуйте для нього наліпки.</p></div>`:''):
     R.map(([id,t])=>`<li class="${qty(id)>0?'':'zero'}">${jar(t.col)}<button class="nm" data-edit="${esc(id)}">${esc(t.name)}${about(t).length?`<small>${esc(about(t).join(' · '))}</small>`:''}</button>${step(id,qty(id))}</li>`).join('')||'<p class="empty">Нічого не знайдено</p>');
 }
@@ -314,7 +326,7 @@ $('form').onsubmit=e=>{
     apply(t);seg++;write(T=>{const g=T.get(d.id);g.onsuccess=()=>{if(g.result)T.put(apply(g.result))}})}}
   else{const id=toId(d.code),q=Math.min(9999,Math.max(0,num(+$('qty').value)));
     const was=types.get(id);if(!was||was.hidden){const t={id,code:d.code,...v,at:Date.now(),qty:q,made:{...was?.made}},y=d.scan?scanYear(t):autoYear(t),j=q?jot(id,name,q,y):null,x=j?.rec;if(j)addMade(t,y,j.m);types.set(id,t);const rec={...t};
-      write((T,L)=>{T.put(rec);if(x)putLog(L,x)});if(d.scan)last=id;else S.lab[id]=q||24}}
+      write((T,L)=>{T.put(rec);if(x)putLog(L,x)});if(d.scan)last=id;else{S.lab[id]=q||24;clearFilt()}}}
   $('dlg').close();draw();
 };
 $('del').onclick=()=>{
@@ -413,6 +425,9 @@ $('shot').onclick=()=>$('file').click();
 $('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;$('msg').textContent='Читаю штрих-код…';
   let c=null;try{c=await photo(f)}catch{}
   $('msg').textContent=c?'Код '+c+' зчитано. Можна фотографувати наступну банку.':'Коду на фото не видно. Сфотографуйте його ближче, рівно і без відблисків.';c?handle(c):beep(false)};
+$('fVol').onchange=()=>{S.vol=$('fVol').value;drawStock()};
+$('fYear').onchange=()=>{S.yr=$('fYear').value;drawStock()};
+$('fOff').onclick=()=>{clearFilt();drawStock()};
 $('q').oninput=()=>{S.q=$('q').value;drawStock()};
 $('labels').oninput=e=>{const i=e.target.dataset.lab;if(i){S.lab[i]=Math.min(500,Math.max(0,num(+e.target.value)));pages()}};
 $('size').onchange=pages;
