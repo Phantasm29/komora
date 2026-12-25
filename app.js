@@ -10,7 +10,7 @@ const jar=(c,bars)=>`<svg viewBox="0 0 80 108" aria-hidden="true"><path d="M16 2
 /* ---------- state ---------- */
 const me=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 let types=new Map(),items=[],ready=false,last=null;
-let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:'',all:false};
+let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:'',all:false,kind:'',yy:''};
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const APP=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
@@ -121,7 +121,7 @@ function drawCard(){
   html($('card'),`${jar(t.col)}<div><b>${esc(title(t))}</b><small>${d>0?'Додано '+d+(l.y?` за ${l.y} рік`:', без статистики'):d<0?'Забрано '+-d:'Без змін'}. У коморі ${n} ${pl(n)}</small></div>${step(last,n)}`);
 }
 function outs(id,n){$(id).hidden=!n&&!S.all;$(id).textContent=S.all?'Сховати закінчені':'Показати закінчені: '+n}
-// Fills one filter of the stock list. Values are strings: '' = all, '0' = not given. Hidden while there is nothing to choose from.
+// Fills one filter of a list. Values are strings: '' = all, '0' = not given. Hidden while there is nothing to choose from.
 function filt(id,key,vals,any,none,show){
   const u=[...new Set(vals)];if(u.length<2||!u.includes(+S[key]))S[key]='';
   html($(id),`<option value="">${any}</option>`+u.filter(Boolean).concat(u.includes(0)?0:[]).map(v=>`<option value="${v}">${v?show(v):none}</option>`).join(''));
@@ -158,7 +158,7 @@ function drawLabels(){
 const grid=()=>$('size').value.split('x').map(Number);
 const count=()=>labList().reduce((s,[id])=>s+num(S.lab[id]),0);
 function pages(){const n=count(),[c,r]=grid();$('sheet').hidden=!live().length;$('pdf').textContent=n?`Завантажити PDF: наліпок ${n}, аркушів ${Math.ceil(n/c/r)}`:'Завантажити PDF'}
-const bar=(n,max)=>`<span class="bar"><i style="width:${(n/max*100).toFixed(1)}%"></i><b>${n}</b></span>`;
+const bar=(n,max)=>`<span class="bar">${n?`<i style="width:calc((100% - 56px)*${(n/max).toFixed(4)})"></i>`:''}<b>${n}</b></span>`;
 const kindOf=t=>String(t.name).trim().toLowerCase();
 function drawYears(){
   const all=[...types].filter(([,t])=>Object.keys(t.made||{}).length),kinds=new Map();
@@ -166,13 +166,17 @@ function drawYears(){
   if(S.kind&&!kinds.has(S.kind))S.kind='';
   html($('yKind'),'<option value="">Усі види</option>'+[...kinds].sort((a,b)=>a[1].localeCompare(b[1],'uk')).map(([k,n])=>`<option value="${esc(k)}">${esc(n)}</option>`).join(''));
   $('yKind').value=S.kind||'';$('yKindL').hidden=kinds.size<2;$('yNew').hidden=!live().length;
-  const Y=new Map();
-  for(const [id,t] of all)if(!S.kind||kindOf(t)===S.kind)for(const y in t.made){if(!Y.has(y))Y.set(y,[]);Y.get(y).push({id,t,n:num(t.made[y])})}
-  const L=[...Y].sort((a,b)=>b[0]-a[0]).map(([y,r])=>({y,r:r.sort((a,b)=>b.n-a.n||String(a.t.name).localeCompare(String(b.t.name),'uk')),sum:r.reduce((s,x)=>s+x.n,0)}));
-  if(!L.length)return html($('yBody'),ready?`<div class="empty">${jar(0)}<h2>Статистики ще немає</h2><p>Вона збирається сама, коли ви додаєте банки. Минулі роки можна вписати вручну, щойно з’явиться хоча б один вид.</p></div>`:'');
+  const every=[...new Set(all.flatMap(([,t])=>Object.keys(t.made)))].map(Number).sort((a,b)=>b-a),many=filt('yOne','yy',every,'Усі роки','',String);
+  $('yKind').classList.toggle('on',!!S.kind);$('yFilt').hidden=kinds.size<2&&!many;$('yOff').hidden=!S.kind&&!S.yy;
+  const rows=every.filter(y=>!S.yy||y===+S.yy).map(y=>{
+    const r=all.filter(([,t])=>num(t.made[y])&&(!S.kind||kindOf(t)===S.kind)).map(([id,t])=>({id,t,n:num(t.made[y])})).sort((a,b)=>b.n-a.n||String(a.t.name).localeCompare(String(b.t.name),'uk'));
+    return{y,r,sum:r.reduce((s,x)=>s+x.n,0)}}),L=rows.filter(x=>x.sum); // a year without the chosen kind stays in the overview as 0
+  if(!every.length)return html($('yBody'),ready?`<div class="empty">${jar(0)}<h2>Статистики ще немає</h2><p>Вона збирається сама, коли ви додаєте банки. Минулі роки можна вписати вручну, щойно з’явиться хоча б один вид.</p></div>`:'');
+  if(!L.length)return html($('yBody'),`<p class="empty">${esc(kinds.get(S.kind))}: у ${S.yy} році не консервували</p>`);
+  const total=L.reduce((s,x)=>s+x.sum,0),amount=r=>r.every(x=>okVol(x.t.vol))?', '+litres(r.reduce((s,x)=>s+x.n*x.t.vol,0)):'';
   const top=Math.max(...L.map(x=>x.sum)),max=Math.max(...L.flatMap(x=>x.r.map(r=>r.n)));
-  html($('yBody'),(L.length>1?`<div style="margin-top:14px">${L.map(x=>`<div class="yr"><span>${x.y}</span>${bar(x.sum,top)}</div>`).join('')}</div>`:'')+
-    L.map(x=>`<h3>${x.y}<span>${x.sum} ${pl(x.sum)}${x.r.every(r=>okVol(r.t.vol))?', '+litres(x.r.reduce((s,r)=>s+r.n*r.t.vol,0)):''}</span></h3>`+x.r.map(({id,t,n})=>`<button class="kr" data-made="${esc(id)}" data-y="${x.y}" aria-label="${esc(t.name)}, ${x.y}: ${n}. Змінити">${esc(t.name)}${about(t,false).length?` <small>${esc(about(t,false).join(' · '))}</small>`:''}${bar(n,max)}</button>`).join('')).join('')+
+  html($('yBody'),(rows.length>1?`<p class="sum"><b>${total}</b> ${pl(total)}${amount(L.flatMap(x=>x.r))} за всі роки</p><div>${rows.map(x=>`<div class="yr"><span>${x.y}</span>${bar(x.sum,top)}</div>`).join('')}</div>`:'')+
+    L.map(x=>`<h3>${x.y}<span>${x.sum} ${pl(x.sum)}${amount(x.r)}</span></h3>`+x.r.map(({id,t,n})=>`<button class="kr" data-made="${esc(id)}" data-y="${x.y}" aria-label="${esc(t.name)}, ${x.y}: ${n}. Змінити">${esc(t.name)}${about(t,false).length?` <small>${esc(about(t,false).join(' · '))}</small>`:''}${bar(n,max)}</button>`).join('')).join('')+
     '<p class="muted" style="margin-top:14px">Натисніть на рядок, щоб виправити кількість.</p>');
 }
 function drawYearPick(){
@@ -189,6 +193,8 @@ function madeEdit(id,y){
 $('yType').onchange=$('yYear').oninput=madeFill;
 $('yCancel').onclick=()=>$('yd').close();$('yNew').onclick=()=>madeEdit();
 $('yKind').onchange=()=>{S.kind=$('yKind').value;drawYears()};
+$('yOne').onchange=()=>{S.yy=$('yOne').value;drawYears()};
+$('yOff').onclick=()=>{S.kind=S.yy='';drawYears()};
 $('year').onchange=()=>{const v=$('year').value;year=v===''?null:+v;draw()};
 $('yForm').onsubmit=e=>{
   e.preventDefault();const id=$('yType').value,y=+$('yYear').value,n=Math.min(9999,Math.max(0,num(+$('yQty').value))),t=types.get(id);if(!t||!okYear(y))return;
