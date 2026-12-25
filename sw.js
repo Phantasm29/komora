@@ -1,5 +1,5 @@
 // Offline copy of the app. Raise VERSION with every change to the files below.
-const VERSION='4',NAME='komora-v'+VERSION;
+const VERSION='5',NAME='komora-v'+VERSION;
 const FILES=['./','style.css','app.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','icon-mask.png',
   'lib/zxing.min.js','lib/jsbarcode.min.js','lib/jspdf.min.js',
   ...[400,500,700].flatMap(w=>['cyrillic','latin'].map(s=>`lib/rubik-${s}-${w}-normal.woff2`))];

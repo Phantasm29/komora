@@ -10,7 +10,7 @@ const jar=(c,bars)=>`<svg viewBox="0 0 80 108" aria-hidden="true"><path d="M16 2
 /* ---------- state ---------- */
 const me=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 let types=new Map(),items=[],ready=false,last=null;
-let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:''};
+let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:'',all:false};
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const APP=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
@@ -42,7 +42,7 @@ const tabs='BroadcastChannel' in window?new BroadcastChannel('komora'):null;
 if(tabs)tabs.onmessage=()=>load().catch(()=>{});
 async function load(){
   const r=await tx('readonly',(T,L)=>{const log=[];L.index('t').openCursor(null,'prev').onsuccess=e=>{const c=e.target.result;if(c&&log.length<500){log.push(c.value);c.continue()}};return{all:T.getAll(),log}});
-  if(r.all.result.some(t=>!t.made||t.vol===undefined)){await fillMade();return load()}
+  if(r.all.result.some(t=>!t.made||t.vol===undefined||t.out===undefined)){await fillMade();return load()}
   types=new Map(r.all.result.map(t=>[t.id,t]));items=r.log.reverse();ready=true;draw();
 }
 /* made: {year: jars canned}. Kept on each type apart from qty, so taking jars out never changes it. */
@@ -69,9 +69,9 @@ function splitNote(t){
     return t.year?p.replace(new RegExp('^'+t.year+'\\s*(року|рік|р\\.?)?$','i'),''):p}).map(p=>p.trim()).filter(Boolean).join(', ');
 }
 // Brings records of older versions up to date. Yearly counts come from what the journal says was added.
-const fillMade=()=>tx('readwrite',(T,L)=>{const a=T.getAll(),b=L.getAll();b.onsuccess=()=>{for(const t of a.result)if(!t.made||t.vol===undefined){if(!t.made){t.made={};
+const fillMade=()=>tx('readwrite',(T,L)=>{const a=T.getAll(),b=L.getAll();b.onsuccess=()=>{for(const t of a.result)if(!t.made||t.vol===undefined||t.out===undefined){if(!t.made){t.made={};
   for(const x of b.result)if(x.c===t.id&&num(x.d)>0)addMade(t,x.y??labelYear(t)??new Date(x.t).getFullYear(),num(x.d))}
-  if(t.vol===undefined)splitNote(t);T.put(t)}}});
+  if(t.vol===undefined)splitNote(t);if(t.out===undefined)t.out=!num(t.qty)&&Object.keys(t.made).length>0;T.put(t)}}});
 let asked=false;
 function write(fn){
   return tx('readwrite',fn).then(()=>{tabs?.postMessage(1);if(!asked){asked=true;navigator.storage?.persist?.().catch(()=>{})}return true},async e=>{
@@ -85,10 +85,16 @@ function jot(id,name,d,y=0,src=''){ // returns the journal record to save; m: ch
   const x={k:me+'-'+(++serial),c:id,name:String(name||''),d,t,s,y};items.push(x);return{rec:{...x},m:Math.max(0,d)};
 }
 const putLog=(L,x)=>x.d?L.put(x):L.delete(x.k);
+// out: the last jar was taken. Such kinds leave the lists until a jar is added. A new kind with 0 jars is not out.
+const kept=new Set(); // ran out during this visit to the stock tab: stay in view, so that a slip can be undone
+const seen=([id,t])=>S.all||!t.out||kept.has(id);
+const labList=()=>sorted().filter(([,t])=>S.all||!t.out);
 function bump(id,d,src=''){
   const t=types.get(id);if(!ready||!t||t.hidden||qty(id)+d<0)return false;
-  const y=src?autoYear(t):scanYear(t),{rec:x,m}=jot(id,t.name,d,y,src);t.qty=qty(id)+d;addMade(t,y,m);
-  write((T,L)=>{const g=T.get(id);g.onsuccess=()=>{const r=g.result;if(r)T.put(addMade({...r,qty:Math.max(0,num(r.qty)+d)},y,m))};putLog(L,x)});
+  const y=src?autoYear(t):scanYear(t),{rec:x,m}=jot(id,t.name,d,y,src);
+  const apply=r=>{r.qty=Math.max(0,num(r.qty)+d);if(d>0)r.out=false;else if(!r.qty&&x.d<0)r.out=true;return addMade(r,y,m)};
+  apply(t);if(src&&t.out)kept.add(id);
+  write((T,L)=>{const g=T.get(id);g.onsuccess=()=>{const r=g.result;if(r)T.put(apply(r))};putLog(L,x)});
   draw();return true;
 }
 
@@ -114,6 +120,7 @@ function drawCard(){
   const l=items.at(-1),mineL=l?.c===last&&l.s===me+seg,d=mineL?l.d:0,n=qty(last);
   html($('card'),`${jar(t.col)}<div><b>${esc(title(t))}</b><small>${d>0?'Додано '+d+(l.y?` за ${l.y} рік`:', без статистики'):d<0?'Забрано '+-d:'Без змін'}. У коморі ${n} ${pl(n)}</small></div>${step(last,n)}`);
 }
+function outs(id,n){$(id).hidden=!n&&!S.all;$(id).textContent=S.all?'Сховати закінчені':'Показати закінчені: '+n}
 // Fills one filter of the stock list. Values are strings: '' = all, '0' = not given. Hidden while there is nothing to choose from.
 function filt(id,key,vals,any,none,show){
   const u=[...new Set(vals)];if(u.length<2||!u.includes(+S[key]))S[key]='';
@@ -127,26 +134,29 @@ function drawStock(){
   $('warn').hidden=!live().length||!old;$('warn').firstElementChild.textContent=old;
   const L=sorted(),sum=L.reduce((s,[id])=>s+qty(id),0),q=S.q.trim().toLowerCase();
   $('q').hidden=L.length<2;
+  const A=L.filter(seen);
   const volOf=t=>okVol(t.vol)?t.vol:0,yOf=t=>okYear(t.year)?t.year:0;
-  const V=filt('fVol','vol',L.map(([,t])=>volOf(t)).sort((a,b)=>a-b),'Усі об’єми','Без об’єму',litres),
-    Y=filt('fYear','yr',L.map(([,t])=>yOf(t)).sort((a,b)=>b-a),'Усі роки','Без року',String);
+  const V=filt('fVol','vol',A.map(([,t])=>volOf(t)).sort((a,b)=>a-b),'Усі об’єми','Без об’єму',litres),
+    Y=filt('fYear','yr',A.map(([,t])=>yOf(t)).sort((a,b)=>b-a),'Усі роки','Без року',String);
   $('filt').hidden=!V&&!Y;
-  const R=L.filter(([,t])=>(!S.vol||volOf(t)===+S.vol)&&(!S.yr||yOf(t)===+S.yr)&&[t.name,...about(t),t.code].join(' ').toLowerCase().includes(q));
+  const fits=([,t])=>(!S.vol||volOf(t)===+S.vol)&&(!S.yr||yOf(t)===+S.yr)&&[t.name,...about(t),t.code].join(' ').toLowerCase().includes(q),R=A.filter(fits);
+  outs('oStock',L.filter(x=>x[1].out&&!kept.has(x[0])&&fits(x)).length);
   const on=!!(q||S.vol||S.yr),part=R.reduce((s,[id])=>s+qty(id),0);$('fOff').hidden=!on;
   html($('total'),on?`${part} <small>${pl(part)} із ${sum}</small>`:`${sum} <small>${pl(sum)} у коморі</small>`);
   html($('list'),!L.length?(ready?`<div class="empty">${jar(1)}<h2>Тут поки порожньо</h2><p>Зіскануйте першу банку або створіть вид консервації та надрукуйте для нього наліпки.</p></div>`:''):
-    R.map(([id,t])=>`<li class="${qty(id)>0?'':'zero'}">${jar(t.col)}<button class="nm" data-edit="${esc(id)}">${esc(t.name)}${about(t).length?`<small>${esc(about(t).join(' · '))}</small>`:''}</button>${step(id,qty(id))}</li>`).join('')||'<p class="empty">Нічого не знайдено</p>');
+    R.map(([id,t])=>`<li class="${qty(id)>0?'':'zero'}">${jar(t.col)}<button class="nm" data-edit="${esc(id)}">${esc(t.name)}${about(t).length?`<small>${esc(about(t).join(' · '))}</small>`:''}</button>${step(id,qty(id))}</li>`).join('')||`<p class="empty">${A.length?'Нічого не знайдено':'Усі банки закінчилися'}</p>`);
 }
 function enc(code){const o={};window.JsBarcode(o,String(code),{format:'CODE128'});return o.encodings.map(e=>e.data).join('')}
 const runs=b=>[...b.matchAll(/1+/g)].map(m=>[m.index,m[0].length]);
 function drawLabels(){
   if($('labels').contains(document.activeElement))return pages();
-  html($('labels'),sorted().map(([id,t])=>{let bars='';try{const b=enc(t.code);bars=`<svg class="bars" viewBox="0 0 ${b.length} 20" preserveAspectRatio="none" aria-hidden="true"><path d="${runs(b).map(([x,w])=>`M${x} 0h${w}v20h-${w}z`).join('')}"/></svg>`}catch{}
-    return `<li><div style="flex:1"><div class="nm">${esc(t.name)}<small>${esc([...about(t),t.code].join(' · '))}</small></div>${bars}</div><input type="number" inputmode="numeric" min="0" max="500" id="lab-${esc(id)}" data-lab="${esc(id)}" value="${num(S.lab[id])}" aria-label="Кількість наліпок: ${esc(t.name)}"></li>`}).join('')||(ready?`<div class="empty">${jar(0)}<h2>Спершу створіть вид</h2><p>Наприклад «Огірки мариновані». Штрих-код для нього з’явиться автоматично.</p></div>`:''));
+  outs('oPrint',sorted().length-sorted().filter(([,t])=>!t.out).length);
+  html($('labels'),labList().map(([id,t])=>{let bars='';try{const b=enc(t.code);bars=`<svg class="bars" viewBox="0 0 ${b.length} 20" preserveAspectRatio="none" aria-hidden="true"><path d="${runs(b).map(([x,w])=>`M${x} 0h${w}v20h-${w}z`).join('')}"/></svg>`}catch{}
+    return `<li><div style="flex:1"><div class="nm">${esc(t.name)}<small>${esc([...about(t),t.code].join(' · '))}</small></div>${bars}</div><input type="number" inputmode="numeric" min="0" max="500" id="lab-${esc(id)}" data-lab="${esc(id)}" value="${num(S.lab[id])}" aria-label="Кількість наліпок: ${esc(t.name)}"></li>`}).join('')||(live().length?'<p class="empty">Усі банки закінчилися</p>':ready?`<div class="empty">${jar(0)}<h2>Спершу створіть вид</h2><p>Наприклад «Огірки мариновані». Штрих-код для нього з’явиться автоматично.</p></div>`:''));
   pages();
 }
 const grid=()=>$('size').value.split('x').map(Number);
-const count=()=>[...types.keys()].reduce((s,id)=>s+num(S.lab[id]),0);
+const count=()=>labList().reduce((s,[id])=>s+num(S.lab[id]),0);
 function pages(){const n=count(),[c,r]=grid();$('sheet').hidden=!live().length;$('pdf').textContent=n?`Завантажити PDF: наліпок ${n}, аркушів ${Math.ceil(n/c/r)}`:'Завантажити PDF'}
 const bar=(n,max)=>`<span class="bar"><i style="width:${(n/max*100).toFixed(1)}%"></i><b>${n}</b></span>`;
 const kindOf=t=>String(t.name).trim().toLowerCase();
@@ -325,7 +335,7 @@ $('form').onsubmit=e=>{
   if(d.id){const t=types.get(d.id);if(t){const f=moved(t,v.year),apply=r=>{const n=f?num(r.made?.[f]):0;if(n){addMade(r,f,-n);addMade(r,v.year,n)}return Object.assign(r,v)};
     apply(t);seg++;write(T=>{const g=T.get(d.id);g.onsuccess=()=>{if(g.result)T.put(apply(g.result))}})}}
   else{const id=toId(d.code),q=Math.min(9999,Math.max(0,num(+$('qty').value)));
-    const was=types.get(id);if(!was||was.hidden){const t={id,code:d.code,...v,at:Date.now(),qty:q,made:{...was?.made}},y=d.scan?scanYear(t):autoYear(t),j=q?jot(id,name,q,y):null,x=j?.rec;if(j)addMade(t,y,j.m);types.set(id,t);const rec={...t};
+    const was=types.get(id);if(!was||was.hidden){const t={id,code:d.code,...v,at:Date.now(),qty:q,out:false,made:{...was?.made}},y=d.scan?scanYear(t):autoYear(t),j=q?jot(id,name,q,y):null,x=j?.rec;if(j)addMade(t,y,j.m);types.set(id,t);const rec={...t};
       write((T,L)=>{T.put(rec);if(x)putLog(L,x)});if(d.scan)last=id;else{S.lab[id]=q||24;clearFilt()}}}
   $('dlg').close();draw();
 };
@@ -357,7 +367,7 @@ function parse(text){ // a file is outside data: take only known fields, in the 
   const j=JSON.parse(text);if(j?.app!=='komora'||!Array.isArray(j.types))throw 0;
   const s=(x,n)=>String(x??'').slice(0,n),T=new Map(),log=new Map();
   for(const t of j.types){const code=norm(s(t?.code,48)),name=s(t?.name,60).trim();if(!code||!name)continue;const id=toId(code);
-    T.set(id,{id,code,name,note:s(t.note,60),col:PAL[num(t.col)]?num(t.col):0,qty:Math.min(99999,Math.max(0,num(t.qty))),at:num(t.at),...(t.vol!==undefined&&{vol:okVol(t.vol)?t.vol:0,year:okYear(t.year)?t.year:0}),...(t.hidden===true&&{hidden:true}),
+    T.set(id,{id,code,name,note:s(t.note,60),col:PAL[num(t.col)]?num(t.col):0,qty:Math.min(99999,Math.max(0,num(t.qty))),at:num(t.at),...(t.vol!==undefined&&{vol:okVol(t.vol)?t.vol:0,year:okYear(t.year)?t.year:0}),...(t.hidden===true&&{hidden:true}),...(typeof t.out==='boolean'&&{out:t.out&&!num(t.qty)}),
       ...(t.made&&typeof t.made==='object'&&{made:Object.fromEntries(Object.entries(t.made).filter(([y,n])=>/^\d{4}$/.test(y)&&num(n)>0).map(([y,n])=>[y,Math.min(99999,num(n))]))})})}
   for(const x of Array.isArray(j.log)?j.log:[])if(x&&x.k&&num(x.d)&&num(x.t)>0&&num(x.t)<864e13)log.set(s(x.k,60),{k:s(x.k,60),c:s(x.c,200),name:s(x.name,60),d:num(x.d),t:num(x.t),s:s(x.s,40),...(Number.isInteger(x.y)&&{y:x.y})});
   if(j.types.length&&!T.size)throw 0;
@@ -384,7 +394,7 @@ async function makePdf(){
   if(!window.jspdf)await lib('lib/jspdf.min.js');
   await document.fonts.ready;
   const [C,R]=grid(),W=210/C,H=297/R,P=12,doc=new jspdf.jsPDF({unit:'mm',format:'a4'});
-  const list=sorted().flatMap(([id,t])=>Array(Math.min(500,num(S.lab[id]))).fill(t)),art=new Map();
+  const list=labList().flatMap(([id,t])=>Array(Math.min(500,num(S.lab[id]))).fill(t)),art=new Map();
   list.forEach((t,i)=>{
     const p=i%(C*R);if(i&&!p)doc.addPage();
     const x=p%C*W,y=Math.floor(p/C)*H;
@@ -411,7 +421,7 @@ $('pdf').onclick=async()=>{
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const D=b.dataset;
-  if(D.tab){S.tab=D.tab;if(S.tab!=='scan')camOff();draw();document.querySelector('main').scrollTop=0}
+  if(D.tab){kept.clear();S.tab=D.tab;if(S.tab!=='scan')camOff();draw();document.querySelector('main').scrollTop=0}
   else if(D.mode){S.mode=D.mode;seg++;store('komora-mode',S.mode);last=null;bad='';draw()}
   else if(D.d){bump(D.id,+D.d,S.tab==='stock'?'s':'')}
   else if(D.made)madeEdit(D.made,D.y);
@@ -427,6 +437,7 @@ $('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f
   $('msg').textContent=c?'Код '+c+' зчитано. Можна фотографувати наступну банку.':'Коду на фото не видно. Сфотографуйте його ближче, рівно і без відблисків.';c?handle(c):beep(false)};
 $('fVol').onchange=()=>{S.vol=$('fVol').value;drawStock()};
 $('fYear').onchange=()=>{S.yr=$('fYear').value;drawStock()};
+$('oStock').onclick=$('oPrint').onclick=()=>{S.all=!S.all;kept.clear();draw()};
 $('fOff').onclick=()=>{clearFilt();drawStock()};
 $('q').oninput=()=>{S.q=$('q').value;drawStock()};
 $('labels').oninput=e=>{const i=e.target.dataset.lab;if(i){S.lab[i]=Math.min(500,Math.max(0,num(+e.target.value)));pages()}};

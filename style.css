@@ -105,3 +105,4 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:500;padding:0;margin-bot
 .filt{grid-template-columns:1fr 1fr;margin-top:10px}
 .filt select.on{border-color:var(--field);border-width:2.5px;font-weight:700}
 #fOff{margin-top:10px;width:100%}
+.outs{margin-top:12px;width:100%}
