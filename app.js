@@ -10,7 +10,7 @@ const jar=(c,bars)=>`<svg viewBox="0 0 80 108" aria-hidden="true"><path d="M16 2
 /* ---------- state ---------- */
 const me=Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 let types=new Map(),items=[],ready=false,last=null;
-let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:'',all:false,kind:'',yy:''};
+let S={tab:'scan',mode:'add',draft:null,lab:{},q:'',vol:'',yr:'',all:false,kind:'',yy:'',sort:'n'};
 const IOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const APP=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const store=(k,v)=>{try{return v===undefined?localStorage.getItem(k):localStorage.setItem(k,v)}catch{return null}};
@@ -159,6 +159,7 @@ const grid=()=>$('size').value.split('x').map(Number);
 const count=()=>labList().reduce((s,[id])=>s+num(S.lab[id]),0);
 function pages(){const n=count(),[c,r]=grid();$('sheet').hidden=!live().length;$('pdf').textContent=n?`Завантажити PDF: наліпок ${n}, аркушів ${Math.ceil(n/c/r)}`:'Завантажити PDF'}
 const bar=(n,max)=>`<span class="bar">${n?`<i style="width:calc((100% - 56px)*${(n/max).toFixed(4)})"></i>`:''}<b>${n}</b></span>`;
+const abc=(a,b)=>String(a.t.name).localeCompare(String(b.t.name),'uk')||num(a.t.vol*1000)-num(b.t.vol*1000)||String(a.t.note||'').localeCompare(String(b.t.note||''),'uk');
 const kindOf=t=>String(t.name).trim().toLowerCase();
 function drawYears(){
   const all=[...types].filter(([,t])=>Object.keys(t.made||{}).length),kinds=new Map();
@@ -167,9 +168,9 @@ function drawYears(){
   html($('yKind'),'<option value="">Усі види</option>'+[...kinds].sort((a,b)=>a[1].localeCompare(b[1],'uk')).map(([k,n])=>`<option value="${esc(k)}">${esc(n)}</option>`).join(''));
   $('yKind').value=S.kind||'';$('yKindL').hidden=kinds.size<2;$('yNew').hidden=!live().length;
   const every=[...new Set(all.flatMap(([,t])=>Object.keys(t.made)))].map(Number).sort((a,b)=>b-a),many=filt('yOne','yy',every,'Усі роки','',String);
-  $('yKind').classList.toggle('on',!!S.kind);$('yFilt').hidden=kinds.size<2&&!many;$('yOff').hidden=!S.kind&&!S.yy;
+  $('yKind').classList.toggle('on',!!S.kind);$('yFilt').hidden=kinds.size<2&&!many;$('yOff').hidden=!S.kind&&!S.yy;$('ySort').value=S.sort;$('ySortL').hidden=all.length<2;
   const rows=every.filter(y=>!S.yy||y===+S.yy).map(y=>{
-    const r=all.filter(([,t])=>num(t.made[y])&&(!S.kind||kindOf(t)===S.kind)).map(([id,t])=>({id,t,n:num(t.made[y])})).sort((a,b)=>b.n-a.n||String(a.t.name).localeCompare(String(b.t.name),'uk'));
+    const r=all.filter(([,t])=>num(t.made[y])&&(!S.kind||kindOf(t)===S.kind)).map(([id,t])=>({id,t,n:num(t.made[y])})).sort((a,b)=>S.sort==='a'?abc(a,b)||b.n-a.n:b.n-a.n||abc(a,b));
     return{y,r,sum:r.reduce((s,x)=>s+x.n,0)}}),L=rows.filter(x=>x.sum); // a year without the chosen kind stays in the overview as 0
   if(!every.length)return html($('yBody'),ready?`<div class="empty">${jar(0)}<h2>Статистики ще немає</h2><p>Вона збирається сама, коли ви додаєте банки. Минулі роки можна вписати вручну, щойно з’явиться хоча б один вид.</p></div>`:'');
   if(!L.length)return html($('yBody'),`<p class="empty">${esc(kinds.get(S.kind))}: у ${S.yy} році не консервували</p>`);
@@ -194,6 +195,7 @@ $('yType').onchange=$('yYear').oninput=madeFill;
 $('yCancel').onclick=()=>$('yd').close();$('yNew').onclick=()=>madeEdit();
 $('yKind').onchange=()=>{S.kind=$('yKind').value;drawYears()};
 $('yOne').onchange=()=>{S.yy=$('yOne').value;drawYears()};
+$('ySort').onchange=()=>{S.sort=$('ySort').value;store('komora-sort',S.sort);drawYears()};
 $('yOff').onclick=()=>{S.kind=S.yy='';drawYears()};
 $('year').onchange=()=>{const v=$('year').value;year=v===''?null:+v;draw()};
 $('yForm').onsubmit=e=>{
@@ -458,6 +460,7 @@ let inst=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();inst=e;$('bInst').hidden=false});
 $('bInst').onclick=async()=>{const e=inst;inst=null;$('bInst').hidden=true;await e?.prompt()};
 if(store('komora-mode')==='take')S.mode='take';
+if(store('komora-sort')==='a')S.sort='a';
 draw();
 load().then(()=>{if(IOS&&!APP)say('Спершу встановіть: «Поділитися», потім «На початковий екран». Далі відкривайте лише іконку, бо база в Safari окрема.')},
   ()=>say('База не відкривається. Вимкніть приватний режим браузера та відкрийте додаток знову.'));
